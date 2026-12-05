@@ -29,33 +29,46 @@ jobs:
       - name: Docker Setup Buildx
         uses: docker/setup-buildx-action@v3.9.0
 
-      - name: Login to Harbor
-        uses: docker/login-action@v3.4.0
-        with:
-          registry: ${{ vars.HARBOR_REGISTRY }}
-          username: ${{ secrets.HARBOR_USERNAME }}
-          password: ${{ secrets.HARBOR_PASSWORD }}
+      # Pushed by skopeo with the Harbor client certificate: buildx does not present it
+      # when it fetches its registry token.
+      - name: Harbor client certificate
+        env:
+          CRT: ${{ secrets.HARBOR_CI_CERT }}
+          KEY: ${{ secrets.HARBOR_CI_KEY }}
+        run: |
+          certs="$RUNNER_TEMP/harbor-certs"
+          mkdir -p "$certs"
+          printf '%s\n' "$CRT" > "$certs/client.cert"
+          printf '%s\n' "$KEY" > "$certs/client.key"
+          chmod 600 "$certs/client.key"
 
       # A tag is published once: re-pushing it would change what a deployment pinned to the tag runs.
       - name: Check tag
+        env:
+          USER: ${{ secrets.HARBOR_USERNAME }}
+          PASS: ${{ secrets.HARBOR_PASSWORD }}
         run: |
           [[ "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "invalid tag: $TAG"; exit 1; }
-          if docker manifest inspect "$IMAGE:$TAG" > /dev/null 2>&1; then echo "$IMAGE:$TAG already exists"; exit 1; fi
+          if skopeo inspect --raw --cert-dir "$RUNNER_TEMP/harbor-certs" --creds "$USER:$PASS" "docker://$IMAGE:$TAG" > /dev/null 2>&1; then echo "$IMAGE:$TAG already exists"; exit 1; fi
 
-      - name: Build and push
-        id: build
+      - name: Build
         uses: docker/build-push-action@v6.14.0
         with:
           context: docker/query
           platforms: linux/amd64
-          push: true
+          push: false
+          outputs: type=oci,dest=${{ runner.temp }}/img.tar
           tags: ${{ env.IMAGE }}:${{ env.TAG }}
           # Harbor lists buildkit attestation manifests as a separate untagged artifact; emit a plain manifest.
           provenance: false
           sbom: false
 
-      # Deployments pin the image by digest.
-      - name: Digest
+      # Deployments pin the image by digest: skopeo writes the digest of the manifest it pushed.
+      - name: Push and digest
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: echo "$IMAGE:$TAG $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          USER: ${{ secrets.HARBOR_USERNAME }}
+          PASS: ${{ secrets.HARBOR_PASSWORD }}
+        run: |
+          skopeo copy --all --dest-cert-dir "$RUNNER_TEMP/harbor-certs" --dest-creds "$USER:$PASS" \
+            --digestfile "$RUNNER_TEMP/digest" "oci-archive:$RUNNER_TEMP/img.tar" "docker://$IMAGE:$TAG"
+          echo "$IMAGE:$TAG $(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_STEP_SUMMARY"

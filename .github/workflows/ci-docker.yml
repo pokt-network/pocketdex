@@ -38,14 +38,6 @@ jobs:
       # The registry host and project are vars, not secrets: they are not credentials,
       # and masking them turned a malformed tag into an unreadable "***/***" error.
       # The robot account name and token stay secrets.
-      - name: Login to Harbor
-        if: ${{ inputs.push }}
-        uses: docker/login-action@v3.4.0
-        with:
-          registry: ${{ vars.HARBOR_REGISTRY }}
-          username: ${{ secrets.HARBOR_USERNAME }}
-          password: ${{ secrets.HARBOR_PASSWORD }}
-
       # Tag only `sha-<short>`, matching the convention already in pnf/pocketdex.
       # No moving `latest` tag: every artifact in that repository is explicitly
       # pinned, and release tags like 0.1.34-rc2 are published by hand.
@@ -72,10 +64,33 @@ jobs:
           build-args: |
             BUILD_MODE=production
           platforms: ${{ inputs.platform }}
-          push: ${{ inputs.push }}
+          # Pushed by skopeo with the Harbor client certificate: buildx does not present it
+          # when it fetches its registry token.
+          push: false
+          outputs: ${{ inputs.push && format('type=oci,dest={0}/img.tar', runner.temp) || '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Harbor lists buildkit attestation manifests as a separate untagged
           # "unknown/unknown" artifact next to the image, so emit a plain manifest.
           provenance: false
           sbom: false
+
+      - name: Push to Harbor with its client certificate
+        if: ${{ inputs.push && inputs.env == 'production' }}
+        env:
+          CRT: ${{ secrets.HARBOR_CI_CERT }}
+          KEY: ${{ secrets.HARBOR_CI_KEY }}
+          USER: ${{ secrets.HARBOR_USERNAME }}
+          PASS: ${{ secrets.HARBOR_PASSWORD }}
+          DEST: ${{ steps.meta.outputs.tags }}
+        run: |
+          certs="$RUNNER_TEMP/harbor-certs"
+          mkdir -p "$certs"
+          printf '%s\n' "$CRT" > "$certs/client.cert"
+          printf '%s\n' "$KEY" > "$certs/client.key"
+          chmod 600 "$certs/client.key"
+          # metadata-action writes one tag per line; each is pushed.
+          for dest in $DEST; do
+            skopeo copy --all --dest-cert-dir "$certs" --dest-creds "$USER:$PASS" \
+              "oci-archive:$RUNNER_TEMP/img.tar" "docker://$dest"
+          done
