@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Image tag, e.g. 2.22.2-node26.12.1
+        description: Image tag, e.g. 2.22.2-node26.15.0
         type: string
         required: true
 
