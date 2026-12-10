@@ -4,7 +4,7 @@
 # subquerynetwork/subql-query:v2.25.0 (and latest) carries a backdoor in /dist/main.js (found 2026-10-22).
 # The app comes from the npm tarball, pinned by checksum. yarn.lock is the one in subql-query:v2.22.2
 # (sha256:036b5e28...), whose node_modules matched a --frozen-lockfile rebuild file by file.
-FROM node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797
+FROM node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392
 # node 26 images ship no yarn; upstream's node 22 base had yarn 1.22.22. Pinned by checksum like the app.
 ADD --checksum=sha256:c17d3797fb9a9115bf375e31bfd30058cac6bc9c3b8807a3d8cb2094794b51ca \
   https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz /yarn.tgz
