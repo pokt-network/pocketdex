@@ -1476,7 +1476,9 @@ async function performSupplierDatabaseOperations(data: {
   if (data.claimMsgs.length > 0) {
     savePromises.push(updateMorseClaimableAccounts(
       data.claimMsgs.map((msg) => ({
-        morseAddress: msg.morseSrcAddress,
+        // morseSrcAddress is the signer's: the owner's when the owner signs (signer_is_output_address). The account
+        // the chain marks as claimed is the node's.
+        morseAddress: msg.morseNodeAddress || msg.morseSrcAddress,
         destinationAddress: data.claimDestinations.get(msg.id)!,
         claimedMsgId: msg.messageId,
         transactionHash: msg.transactionId,

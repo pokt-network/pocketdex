@@ -813,6 +813,16 @@ describe("Morse supplier claim destination", () => {
     assert.equal(destinationOf(2), S2);
   });
 
+  it("an owner-signed claim marks the node's Morse account as claimed, not the owner's", async () => {
+    reset();
+    const NODE = "AB".repeat(20);
+    const { msgs, unbondingEnds } = claimsTx(135297, [{ supplier: S1, node: 1, signer: "owner" }]);
+    // the owner signs: morse_public_key is the owner's key and morse_node_address is the node it claims
+    Object.assign(msgs[0].msg.decodedMsg as object, { morseNodeAddress: NODE, signerIsOutputAddress: true });
+    await index(135297, msgs, unbondingEnds);
+    assert.deepEqual(morseDestinations, { [NODE.toLowerCase()]: OWNER });
+  });
+
   it("a chain with no v0.1.20 height stops the block", async () => {
     reset();
     const { msgs } = claimsTx(150, [{ supplier: S1, node: 1, signer: "node" }], "unknown-chain");
